@@ -26,7 +26,8 @@ Private keys are never decrypted; only certificates are read.
 - Sortable, searchable entry table with subject/issuer DNs, SANs, key usage, chain and SHA-1/SHA-256 fingerprints
 - Copy as CSV
 - Expiry reminders: an .ics calendar file (Google Calendar, Outlook, Apple Calendar) with an all-day event N days
-  before each expiry (default 14) and a 9:00 alert, optionally a second event on the expiry day, plus a per-certificate
+  before each expiry (default 14) and an alert at 9:00 the day before (a
+  before-start alarm, which Outlook, Google and Apple Calendar all honour), optionally a second event on the expiry day, plus a per-certificate
   "Google Calendar" link. Events use a stable UID per certificate, so re-importing updates rather than duplicates.
 
 "Weak" means an RSA/DSA key under 2048 bits or an MD5/SHA-1 signature.

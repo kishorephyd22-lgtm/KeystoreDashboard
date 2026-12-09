@@ -190,7 +190,7 @@ footer{color:var(--mute);font-size:13px;padding-bottom:40px}
           <label class="chk" for="inclLate"><input id="inclLate" type="checkbox" checked> Certificates already inside that window get a reminder dated today</label>
           <div class="row"><button id="ics" type="button">Download calendar file (.ics)</button><button class="ghost" id="icsCopy" type="button">Copy .ics text</button></div>
           <span class="copied" id="icsMsg" aria-live="polite"></span>
-          <p class="note">Open the .ics file in Google Calendar, Outlook or Apple Calendar to add every reminder at once. Each is an all-day event with an alert at 9:00. Events keep the same ID for each certificate, so most calendars update them when you import again.</p>
+          <p class="note">Open the .ics file in Google Calendar, Outlook or Apple Calendar to add every reminder at once. Each is an all-day event with an alert at 9:00 the day before. Events keep the same ID for each certificate, so most calendars update them when you import again.</p>
         </div>
         <ol class="remlist" id="remList"></ol>
       </div>
@@ -425,7 +425,7 @@ function buildIcs(list) {
   const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
   const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Keystore dashboard//Certificate reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Certificate expiry'];
   const ev = (uid, day, title, desc) => L.push('BEGIN:VEVENT', `UID:${uid}@keystore-dashboard`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd(day)}`, `DTEND;VALUE=DATE:${ymd(day + D)}`, `SUMMARY:${x(title)}`, `DESCRIPTION:${x(desc)}`, 'TRANSP:TRANSPARENT', 'CATEGORIES:Certificates',
-    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${x(title)}`, 'TRIGGER;RELATED=START:PT9H', 'END:VALARM', 'END:VEVENT');
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${x(title)}`, 'TRIGGER;RELATED=START:-PT15H', 'END:VALARM', 'END:VEVENT');
   for (const m of list) {
     const e = evText(m), id = m.c.sha256.slice(0, 32).toLowerCase();
     ev(id + '-reminder', m.date, e.title, e.desc);
