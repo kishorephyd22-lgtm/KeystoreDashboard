@@ -52,7 +52,7 @@ const KS = (() => {
     for (const rdn of kids(n)) for (const atv of kids(rdn)) { const [o, v] = kids(atv); parts.push([DN[oid(o)] || oid(o), str(v)]); }
     return parts;
   }
-  const dnStr = p => p.map(([k, v]) => k + '=' + v).join(', ');
+  const dnStr = p => p.slice().reverse().map(([k, v]) => k + '=' + v).join(', ');
 
   /* ---------- X.509 ---------- */
   async function cert(der) {

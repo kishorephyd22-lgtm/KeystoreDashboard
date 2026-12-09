@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Keystore Dashboard</title>
-<meta name="claude:search" content="A dashboard that reads Java keystores (JKS, JCEKS, BKS), PKCS#12 files (.p12, .pfx) and PEM or DER certificates in the browser and summarises every certificate inside. Drop files in to see expiry status, a validity timeline, key and signature algorithms, issuers and a searchable entry table. It looks like a steel-grey control-room panel with red alarms for expired certificates. Also known as a certificate expiry monitor or keytool viewer.">
+<meta name="claude:search" content="A dashboard that reads Java keystores (JKS, JCEKS, BKS), PKCS#12 files (.p12, .pfx) and PEM or DER certificates in the browser and summarises every certificate inside. Drop files in to see expiry status, a validity timeline, key and signature algorithms, issuers and a searchable entry table. It looks like a steel-grey control-room panel with red alarms for expired certificates. It can also turn upcoming expiries into calendar reminders as an .ics file or Google Calendar links. Also known as a certificate expiry monitor or keytool viewer.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
@@ -110,12 +110,25 @@ tr.det td{background:var(--card);padding:14px 16px}
 code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .chain{margin-top:12px;font-size:14px}
 .chain ol{margin:6px 0 0;padding-left:20px}
+.rem{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr);gap:22px;align-items:start}
+.remctl{display:grid;gap:12px;background:var(--card);border-radius:10px;padding:16px 18px}
+.remctl label{display:flex;flex-wrap:wrap;align-items:center;gap:8px;font-size:15px}
+.remctl input[type=number]{width:5.5em}
+.remctl label.chk{flex-wrap:nowrap;align-items:flex-start}
+.remctl input[type=checkbox]{width:20px;height:20px;min-height:0;accent-color:var(--ink);flex:none}
+.remctl .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.remlist{list-style:none;margin:0;padding:0;border-top:2px solid var(--ink)}
+.remlist li{display:grid;grid-template-columns:7.5em minmax(0,1fr) auto;padding-right:4px;gap:4px 14px;align-items:baseline;padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
+.remlist .when{font-weight:600;white-space:nowrap}
+.remlist .late{color:var(--red)}
+.remlist a{color:var(--ink);font-weight:500;white-space:nowrap}
+.remlist .x{grid-column:2/-1;color:var(--mute);font-size:13px}
 .empty{padding:30px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
 .copied{font-size:14px;color:var(--good);margin-left:6px}
 footer{color:var(--mute);font-size:13px;padding-bottom:40px}
-@media(max-width:900px){.trio{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:900px){.trio,.rem{grid-template-columns:minmax(0,1fr)}}
 @media(max-width:760px){.top .wrap{grid-template-columns:minmax(0,1fr)}}
-@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr.e{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}.stack td:empty{display:none}.stack tr.det{display:block}.stack tr.det td{display:block;text-align:left}.stack tr.det td::before{content:none}.dl{grid-template-columns:minmax(0,1fr)}.dl dd{margin-bottom:6px}}
+@media(max-width:600px){.remlist li{grid-template-columns:6.6em minmax(0,1fr)}.remlist li a{grid-column:2}.remlist .x{grid-column:1/-1}table{font-size:13px}.stack thead{display:none}.stack tr.e{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}.stack td:empty{display:none}.stack tr.det{display:block}.stack tr.det td{display:block;text-align:left}.stack tr.det td::before{content:none}.dl{grid-template-columns:minmax(0,1fr)}.dl dd{margin-bottom:6px}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style>
 </head>
@@ -167,6 +180,21 @@ footer{color:var(--mute);font-size:13px;padding-bottom:40px}
     </div>
 
     <div class="sec trio" id="trio"></div>
+
+    <div class="sec">
+      <div class="hd"><h3>Expiry reminders</h3><p>Calendar events for the certificates that match the filters above.</p></div>
+      <div class="rem">
+        <div class="remctl">
+          <label for="lead">Remind me <input id="lead" type="number" min="1" max="365" value="14" inputmode="numeric"> days before expiry</label>
+          <label class="chk" for="onExpiry"><input id="onExpiry" type="checkbox"> Also add an event on the expiry day</label>
+          <label class="chk" for="inclLate"><input id="inclLate" type="checkbox" checked> Certificates already inside that window get a reminder dated today</label>
+          <div class="row"><button id="ics" type="button">Download calendar file (.ics)</button><button class="ghost" id="icsCopy" type="button">Copy .ics text</button></div>
+          <span class="copied" id="icsMsg" aria-live="polite"></span>
+          <p class="note">Open the .ics file in Google Calendar, Outlook or Apple Calendar to add every reminder at once. Each is an all-day event with an alert at 9:00. Events keep the same ID for each certificate, so most calendars update them when you import again.</p>
+        </div>
+        <ol class="remlist" id="remList"></ol>
+      </div>
+    </div>
 
     <div class="sec">
       <div class="hd"><h3>Loaded files</h3><p>JKS and JCEKS integrity is checked when a password is given.</p></div>
@@ -242,7 +270,7 @@ function render() {
   $('#sampleNote').classList.toggle('on', isSample);
   renderFiles(); update();
 }
-function update() { filter(); renderKpis(); drawTL(); renderTrio(); renderTable(); }
+function update() { filter(); renderKpis(); drawTL(); renderTrio(); renderRem(); renderTable(); }
 
 function renderKpis() {
   const certs = view.filter(r => r.c), n = s => certs.filter(r => r.status === s).length;
@@ -361,6 +389,78 @@ $('#copy').addEventListener('click', async () => {
   catch (e) { $('#copied').textContent = 'Copy was blocked by the browser'; }
   setTimeout(() => { $('#copied').textContent = ''; }, 3000);
 });
+
+/* ---- calendar reminders ---- */
+const pad = n => String(n).padStart(2, '0');
+const ymd = t => { const d = new Date(t); return `${d.getUTCFullYear()}${pad(d.getUTCMonth() + 1)}${pad(d.getUTCDate())}`; };
+const dayOf = d => Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate());
+function reminders() {
+  const lead = Math.min(365, Math.max(1, parseInt($('#lead').value, 10) || 14)), t = new Date(), today = Date.UTC(t.getFullYear(), t.getMonth(), t.getDate());
+  const byFp = new Map();
+  for (const r of view) {
+    if (!r.c || r.days < 0) continue;
+    const k = r.c.sha256, prev = byFp.get(k);
+    if (prev) { if (!prev.aliases.includes(r.alias)) prev.aliases.push(r.alias); if (!prev.files.includes(r.file)) prev.files.push(r.file); continue; }
+    const exp = dayOf(r.c.notAfter), due = exp - lead * D, late = due < today;
+    if (late && !$('#inclLate').checked) continue;
+    byFp.set(k, { c: r.c, aliases: [r.alias], files: [r.file], exp, date: late ? today : due, late, lead });
+  }
+  return [...byFp.values()].sort((a, b) => a.date - b.date);
+}
+function evText(m) {
+  const c = m.c, name = m.aliases.join(', ');
+  return {
+    title: `Renew certificate ${name}: expires ${fmtDate(c.notAfter)}`,
+    expTitle: `Certificate ${name} expires today`,
+    desc: [`Alias: ${name}`, `Subject: ${c.subjectDn}`, `Issuer: ${c.issuerDn}`, `Expires: ${c.notAfter.toISOString().replace('.000', '')}`, `Keystore: ${m.files.join(', ')}`, `Serial: ${c.serial}`, `SHA-256: ${c.sha256}`, '', `Reminder set ${m.lead} days before expiry from the Keystore dashboard.`].join('\n')
+  };
+}
+function gcalUrl(m) {
+  const e = evText(m), q = new URLSearchParams({ action: 'TEMPLATE', text: e.title, dates: `${ymd(m.date)}/${ymd(m.date + D)}`, details: e.desc });
+  return 'https://calendar.google.com/calendar/render?' + q.toString();
+}
+function buildIcs(list) {
+  const x = v => String(v).replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
+  const fold = line => { const out = []; let cur = '', n = 0; for (const ch of line) { const b = new TextEncoder().encode(ch).length; if (n + b > (out.length ? 74 : 75)) { out.push(cur); cur = ''; n = 0; } cur += ch; n += b; } out.push(cur); return out.join('\r\n '); };
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\.\d+/, '');
+  const L = ['BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//Keystore dashboard//Certificate reminders//EN', 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', 'X-WR-CALNAME:Certificate expiry'];
+  const ev = (uid, day, title, desc) => L.push('BEGIN:VEVENT', `UID:${uid}@keystore-dashboard`, `DTSTAMP:${stamp}`, `DTSTART;VALUE=DATE:${ymd(day)}`, `DTEND;VALUE=DATE:${ymd(day + D)}`, `SUMMARY:${x(title)}`, `DESCRIPTION:${x(desc)}`, 'TRANSP:TRANSPARENT', 'CATEGORIES:Certificates',
+    'BEGIN:VALARM', 'ACTION:DISPLAY', `DESCRIPTION:${x(title)}`, 'TRIGGER;RELATED=START:PT9H', 'END:VALARM', 'END:VEVENT');
+  for (const m of list) {
+    const e = evText(m), id = m.c.sha256.slice(0, 32).toLowerCase();
+    ev(id + '-reminder', m.date, e.title, e.desc);
+    if ($('#onExpiry').checked) ev(id + '-expiry', m.exp, e.expTitle, e.desc);
+  }
+  L.push('END:VCALENDAR');
+  return L.map(fold).join('\r\n') + '\r\n';
+}
+function renderRem() {
+  const list = reminders(), el = $('#remList'), shownN = 12;
+  $('#ics').disabled = $('#icsCopy').disabled = !list.length;
+  if (!list.length) { el.innerHTML = `<li><span class="x" style="grid-column:1/-1">${files.length ? 'No certificates that have not yet expired match these settings.' : 'Load a keystore to plan reminders.'}</span></li>`; return; }
+  el.innerHTML = list.slice(0, shownN).map(m => `<li><span class="when${m.late ? ' late' : ''}">${esc(fmtDate(new Date(m.date)))}</span><span><b>${esc(m.aliases.join(', '))}</b> expires ${esc(fmtDate(m.c.notAfter))}</span><a href="${esc(gcalUrl(m))}" target="_blank" rel="noopener">Google Calendar</a>${m.late ? '<span class="x">Already inside the reminder window, so dated today</span>' : ''}</li>`).join('')
+    + (list.length > shownN ? `<li><span class="x" style="grid-column:1/-1">and ${list.length - shownN} more in the calendar file</span></li>` : '');
+}
+const icsMsg = t => { $('#icsMsg').textContent = t; clearTimeout(icsMsg.h); icsMsg.h = setTimeout(() => { $('#icsMsg').textContent = ''; }, 5000); };
+let DL = null; try { window.claude?.use?.('downloads').then(x => { DL = x; }, () => {}); } catch (e) { /* not in Claude */ }
+$('#ics').addEventListener('click', async () => {
+  const list = reminders(); if (!list.length) return;
+  const txt = buildIcs(list), n = list.length * ($('#onExpiry').checked ? 2 : 1), t = new Date(), name = `certificate-reminders-${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}.ics`;
+  if (!DL && window.claude?.use) { try { DL = await window.claude.use('downloads'); } catch (e) { DL = null; } }
+  if (DL) {
+    try { await DL.save({ filename: name, data: txt }); icsMsg(`Saved ${n} event${n > 1 ? 's' : ''}. Open the file to add them to your calendar.`); }
+    catch (e) { icsMsg(e && e.code === 'declined' ? 'Download cancelled' : 'Saving is not available here. Use Copy .ics text and save it as a .ics file.'); }
+    return;
+  }
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([txt], { type: 'text/calendar' })); a.download = name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000); icsMsg(`Downloaded ${n} event${n > 1 ? 's' : ''}`);
+});
+$('#icsCopy').addEventListener('click', async () => {
+  const list = reminders(); if (!list.length) return;
+  try { await navigator.clipboard.writeText(buildIcs(list)); icsMsg('Copied. Paste into a text file saved with the .ics extension.'); }
+  catch (e) { icsMsg('Copy was blocked by the browser'); }
+});
+['#lead', '#onExpiry', '#inclLate'].forEach(s => $(s).addEventListener('input', renderRem));
 
 ['#q', '#fStatus', '#fType', '#fFile'].forEach(s => $(s).addEventListener('input', update));
 const drop = $('#drop'), inp = $('#file');
