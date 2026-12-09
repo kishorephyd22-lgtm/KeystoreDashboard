@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Keystore Dashboard</title>
+<meta name="claude:search" content="A dashboard that reads Java keystores (JKS, JCEKS, BKS), PKCS#12 files (.p12, .pfx) and PEM or DER certificates in the browser and summarises every certificate inside. Drop files in to see expiry status, a validity timeline, key and signature algorithms, issuers and a searchable entry table. It looks like a steel-grey control-room panel with red alarms for expired certificates. Also known as a certificate expiry monitor or keytool viewer.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE work: an operations dashboard for people who own certificates
+   IDEA a control-room board where every certificate is a lamp on a validity rail, alarms in red
+   PICTURE validity timeline: one rail per certificate across years, a red "today" line cutting through
+   COLOUR white ground, steel #d5dbe0 panel, black ink, alarm red #e8251a; amber/orange for warnings
+   TYPE Inter Tight 600 headings + Inter text
+   LAYOUT steel header with loader at right; finding + figures; full-width timeline; three breakdowns; files; table. Phone: stacked */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#16191c);--panel:light-dark(#d5dbe0,#23292e);--card:light-dark(#f1f3f5,#1c2125);--ink:light-dark(#0b0d0f,#eef1f3);--mute:light-dark(#46505a,#a3adb6);--line:light-dark(#c4ccd3,#363d44);--red:light-dark(#e8251a,#ff5b4f);--amber:#fbb315;--orange:#f18a59;--ok:light-dark(#3d4954,#8c9aa6);--good:light-dark(#0a7d1e,#53c556)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-padding-top:16px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Inter Tight",Inter,system-ui,sans-serif;font-weight:600;letter-spacing:-.02em;line-height:1.05;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,4.4vw,46px)}
+h2{font-size:clamp(24px,3vw,34px)}
+h3{font-size:17px;letter-spacing:-.01em}
+p{margin:0}
+.band{padding:clamp(22px,3vw,40px) max(5vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.top{background:var(--panel)}
+.top .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.1fr);gap:28px;align-items:center}
+.lede{color:var(--mute);margin-top:12px;max-width:52ch}
+.drop{border:2px dashed color-mix(in srgb,var(--ink) 35%,transparent);border-radius:10px;padding:18px;background:color-mix(in srgb,var(--bg) 55%,transparent);display:grid;gap:12px;transition:border-color .15s,background .15s}
+.drop.over{border-color:var(--red);background:color-mix(in srgb,var(--red) 8%,var(--bg))}
+.drop .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.drop small{color:var(--mute);font-size:13px}
+button,.btn{font:600 15px/1 Inter,system-ui,sans-serif;min-height:44px;padding:0 16px;border-radius:7px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);cursor:pointer;display:inline-flex;align-items:center;gap:8px}
+button.ghost{background:transparent;color:var(--ink);border-color:var(--line)}
+button:hover{filter:brightness(1.15)}button.ghost:hover{background:color-mix(in srgb,var(--ink) 7%,transparent);filter:none}
+button:focus-visible,input:focus-visible,select:focus-visible,tr:focus-visible{outline:3px solid var(--red);outline-offset:2px}
+input,select{font:16px Inter,system-ui,sans-serif;min-height:44px;padding:0 12px;border-radius:7px;border:1px solid var(--line);background:var(--bg);color:var(--ink)}
+label.pw{display:flex;align-items:center;gap:8px;font-size:15px;flex:1 1 220px}
+label.pw input{flex:1;width:100%}
+.note{margin-top:10px;font-size:13px;color:var(--mute)}
+.sample{display:none;margin:0 0 14px;padding:10px 14px;border-radius:7px;background:var(--card);font-size:14px;color:var(--mute)}
+.sample.on{display:block}
+.find{display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline;justify-content:space-between}
+.find p{color:var(--mute)}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(9.5em,1fr));gap:0;margin-top:22px;border-top:2px solid var(--ink)}
+.kpi{padding:12px 14px 14px 0;border-bottom:1px solid var(--line)}
+.kpi b{display:block;font:600 clamp(30px,3.6vw,42px)/1.1 "Inter Tight",Inter,sans-serif;letter-spacing:-.02em}
+.kpi span{font-size:14px;color:var(--mute);display:flex;align-items:center;gap:6px}
+.kpi.alarm b{color:var(--red)}
+.ic{width:11px;height:11px;flex:none;display:inline-block}
+.ic.expired{background:var(--red);clip-path:polygon(20% 0,50% 30%,80% 0,100% 20%,70% 50%,100% 80%,80% 100%,50% 70%,20% 100%,0 80%,30% 50%,0 20%)}
+.ic.soon{background:var(--amber);clip-path:polygon(50% 0,100% 100%,0 100%)}
+.ic.watch{background:var(--orange);clip-path:polygon(50% 0,100% 50%,50% 100%,0 50%)}
+.ic.ok{background:var(--ok);border-radius:50%}
+.ic.weak{background:var(--ink);clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 0,30% 30%,30% 70%,70% 70%,70% 30%,30% 30%)}
+.filters{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding-block:14px;border-block:1px solid var(--line);margin-bottom:22px}
+.filters input{flex:1 1 240px}
+.filters select{flex:0 1 auto}
+.sec{margin-top:34px}
+.sec>.hd{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:8px 20px;margin-bottom:12px}
+.sec>.hd p{color:var(--mute);font-size:14px}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:14px;color:var(--mute)}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.fig{position:relative;min-height:160px}
+.fig>svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible}
+svg text{font:13px Inter,system-ui,sans-serif;fill:var(--ink);paint-order:stroke;stroke:var(--bg);stroke-width:4px}
+svg .ax{fill:var(--mute);font-size:12px}
+svg .grid{stroke:var(--line);stroke-width:1}
+svg .rowbg{fill:transparent}
+svg .hit{fill:transparent;cursor:pointer}
+svg .hit:hover+.rowbg,svg g.r:hover .rowbg{fill:color-mix(in srgb,var(--ink) 6%,transparent)}
+.tip{position:absolute;z-index:3;pointer-events:none;background:var(--ink);color:var(--bg);border-radius:7px;padding:8px 11px;font-size:13px;line-height:1.4;max-width:300px;opacity:0;transition:opacity .1s}
+.tip b{font-size:15px;display:block}
+.tip.on{opacity:1}
+.more{font-size:14px;color:var(--mute);margin-top:6px}
+.trio{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:22px}
+.box{background:var(--card);border-radius:10px;padding:16px 18px}
+.box h3{margin-bottom:10px}
+.bar{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 10px;font-size:14px;margin-top:8px}
+.bar .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar .v{text-align:right;font-variant-numeric:tabular-nums;font-weight:600}
+.bar .m{grid-column:1/-1;height:8px;border-radius:0 4px 4px 0;background:var(--ok)}
+.bar.bad .m{background:var(--red)}
+.files{display:grid;gap:10px}
+.file{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 16px;align-items:center;padding:12px 16px;border:1px solid var(--line);border-radius:10px}
+.file .nm{font-weight:600;overflow-wrap:anywhere}
+.file .meta{font-size:14px;color:var(--mute)}
+.file .err{color:var(--red);font-size:14px;font-weight:500}
+.file form{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px}
+.file form input{flex:1 1 200px}
+.warn{grid-column:1/-1;font-size:13px;color:var(--mute)}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:14px}
+th{font-weight:600;text-align:left;color:var(--mute);border-bottom:2px solid var(--ink);padding:8px 8px;white-space:nowrap;cursor:pointer;user-select:none}
+th[aria-sort=ascending]::after{content:" ↑"}th[aria-sort=descending]::after{content:" ↓"}
+td{padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+tbody tr.e{cursor:pointer}
+tbody tr.e:hover{background:color-mix(in srgb,var(--ink) 4%,transparent)}
+td.n{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.d{white-space:nowrap}
+.st{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;font-weight:500}
+.sub{color:var(--mute);font-size:13px;overflow-wrap:anywhere}
+tr.det td{background:var(--card);padding:14px 16px}
+.dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 16px;font-size:14px}
+.dl dt{color:var(--mute)}.dl dd{margin:0;overflow-wrap:anywhere}
+code{font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
+.chain{margin-top:12px;font-size:14px}
+.chain ol{margin:6px 0 0;padding-left:20px}
+.empty{padding:30px;text-align:center;color:var(--mute);border:1px dashed var(--line);border-radius:10px}
+.copied{font-size:14px;color:var(--good);margin-left:6px}
+footer{color:var(--mute);font-size:13px;padding-bottom:40px}
+@media(max-width:900px){.trio{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:760px){.top .wrap{grid-template-columns:minmax(0,1fr)}}
+@media(max-width:600px){table{font-size:13px}.stack thead{display:none}.stack tr.e{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}.stack td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 4px;text-align:right}.stack td::before{content:attr(data-l);color:var(--mute);text-align:left}.stack td:empty{display:none}.stack tr.det{display:block}.stack tr.det td{display:block;text-align:left}.stack tr.det td::before{content:none}.dl{grid-template-columns:minmax(0,1fr)}.dl dd{margin-bottom:6px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header class="band top">
+  <div class="wrap">
+    <div>
+      <h1>Keystore dashboard</h1>
+      <p class="lede">Open Java keystores, PKCS#12 files and certificates to see what is inside, what expires next and which keys are weak. Files are read inside this page and are never uploaded.</p>
+    </div>
+    <div class="drop" id="drop">
+      <div class="row">
+        <button id="pick" type="button">Choose keystore files</button>
+        <button id="loadSample" class="ghost" type="button">Load sample</button>
+        <input id="file" type="file" multiple hidden accept=".jks,.jceks,.keystore,.ks,.bks,.p12,.pfx,.pem,.crt,.cer,.der,.truststore,*/*">
+      </div>
+      <div class="row">
+        <label class="pw" for="pw">Store password <input id="pw" type="password" autocomplete="off" placeholder="Optional for JKS, needed for most .p12"></label>
+      </div>
+      <small>Drop files here. Supports JKS, JCEKS, BKS, PKCS#12 (.p12, .pfx) and PEM or DER certificates.</small>
+    </div>
+  </div>
+</header>
+
+<main class="band">
+  <div class="wrap">
+    <p class="sample" id="sampleNote">Showing a sample keystore (password <code>changeit</code>). Choose or drop your own files to replace it.</p>
+    <div class="find">
+      <h2 id="finding">Reading keystores…</h2>
+      <p id="findSub"></p>
+    </div>
+    <div class="kpis" id="kpis"></div>
+
+    <div class="sec">
+      <div class="filters" role="group" aria-label="Filters">
+        <input id="q" type="search" placeholder="Search alias, name, issuer, SAN or fingerprint" aria-label="Search">
+        <select id="fStatus" aria-label="Status">
+          <option value="">Any status</option><option value="expired">Expired</option><option value="soon">Expires within 30 days</option><option value="watch">Expires in 31–90 days</option><option value="ok">Valid beyond 90 days</option><option value="weak">Weak key or signature</option>
+        </select>
+        <select id="fType" aria-label="Entry type"><option value="">All entry types</option></select>
+        <select id="fFile" aria-label="File"><option value="">All files</option></select>
+      </div>
+      <div class="hd">
+        <h3>Validity timeline, soonest expiry first</h3>
+        <div class="legend"><span><i class="ic expired"></i>Expired</span><span><i class="ic soon"></i>Within 30 days</span><span><i class="ic watch"></i>31–90 days</span><span><i class="ic ok"></i>Valid</span></div>
+      </div>
+      <div class="fig" id="tl"><svg id="tlsvg" role="img" aria-label="Certificate validity timeline"></svg><div class="tip" id="tip"></div></div>
+      <p class="more" id="tlMore"></p>
+    </div>
+
+    <div class="sec trio" id="trio"></div>
+
+    <div class="sec">
+      <div class="hd"><h3>Loaded files</h3><p>JKS and JCEKS integrity is checked when a password is given.</p></div>
+      <div class="files" id="files"></div>
+    </div>
+
+    <div class="sec">
+      <div class="hd"><h3 id="tblTitle">Entries</h3><div><button class="ghost" id="copy" type="button">Copy as CSV</button><span class="copied" id="copied" aria-live="polite"></span></div></div>
+      <div class="scroll"><table class="stack" id="tbl">
+        <thead><tr><th data-k="status">Status</th><th data-k="alias">Alias</th><th data-k="cn">Subject</th><th data-k="issuer">Issuer</th><th data-k="days">Expires</th><th data-k="days">Days left</th><th data-k="key">Key</th><th data-k="sig">Signature</th><th data-k="type">Type</th><th data-k="file">File</th></tr></thead>
+        <tbody id="tbody"></tbody>
+      </table></div>
+    </div>
+  </div>
+</main>
+<footer class="band"><div class="wrap">Expiry is measured from your device's clock. Private keys are never decrypted; only certificates are read. Weak means an RSA or DSA key under 2048 bits, or an MD5 or SHA-1 signature.</div></footer>
+
+<script src="ks.js"></script>
+<script>
+{
+const SAMPLE = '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';
+const $ = s => document.querySelector(s);
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const D = 864e5;
+const fmtDate = d => d.toLocaleDateString(undefined, { year: 'numeric', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const fmtDays = d => d < 0 ? `${-d} d ago` : d < 365 ? `${d} d` : `${(d / 365).toFixed(1)} y`;
+const ST = { expired: 'Expired', soon: 'Within 30 days', watch: '31–90 days', ok: 'Valid', none: 'No certificate', future: 'Not yet valid' };
+const RANK = { expired: 0, soon: 1, watch: 2, future: 3, ok: 4, none: 5 };
+let files = [], isSample = false, seq = 0, rows = [], view = [], open = new Set(), sort = { k: 'days', dir: 1 };
+
+function keyLabel(c) { return c.keyAlg === 'EC' ? `EC ${c.curve}` : c.keySize && /RSA|DSA/.test(c.keyAlg) ? `${c.keyAlg} ${c.keySize}` : c.keyAlg; }
+function isWeak(c) { return !!c && ((/^(RSA|DSA)$/.test(c.keyAlg) && c.keySize < 2048) || /MD5|SHA-1/.test(c.sigAlg)); }
+
+async function addFiles(list, replace) {
+  const pw = $('#pw').value;
+  if (replace) { files = []; open.clear(); }
+  for (const f of list) {
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    files.push({ id: ++seq, name: f.name, size: f.size, bytes, pw });
+  }
+  await Promise.all(files.filter(f => !f.res && !f.err).map(parseFile));
+  render();
+}
+async function parseFile(f) {
+  f.err = null; f.locked = false;
+  try { f.res = await KS.read(f.bytes, f.pw ?? ''); }
+  catch (e) {
+    if (e.needPassword && !f.pw) { try { f.res = await KS.read(f.bytes, undefined); return; } catch (e2) { /* fall through */ } }
+    f.res = null; f.locked = !!e.needPassword; f.err = e.needPassword ? (f.pw ? 'Wrong password' : 'Password needed to read the certificates') : (e.message || 'Could not read this file');
+  }
+}
+
+function build() {
+  const now = Date.now(); rows = [];
+  for (const f of files) if (f.res) f.res.entries.forEach((e, i) => {
+    const c = e.chain[0], days = c ? Math.floor((c.notAfter - now) / D) : null;
+    const status = !c ? 'none' : days < 0 ? 'expired' : c.notBefore > now ? 'future' : days <= 30 ? 'soon' : days <= 90 ? 'watch' : 'ok';
+    rows.push({ id: f.id + '-' + i, f, e, c, days, status, weak: isWeak(c) || e.chain.slice(1).some(isWeak), alias: e.alias, type: e.type, cn: c?.cn || '', issuer: c ? (c.selfSigned ? 'Self-signed' : c.issuerCn) : '', key: c ? keyLabel(c) : '', sig: c?.sigAlg || '', file: f.name });
+  });
+}
+function filter() {
+  const q = $('#q').value.trim().toLowerCase(), st = $('#fStatus').value, ty = $('#fType').value, fi = $('#fFile').value;
+  view = rows.filter(r => (!fi || String(r.f.id) === fi) && (!ty || r.type === ty) &&
+    (!st || (st === 'weak' ? r.weak : st === 'ok' ? r.status === 'ok' || r.status === 'future' : r.status === st)) &&
+    (!q || [r.alias, r.cn, r.issuer, r.c?.subjectDn, r.c?.sha256, r.c?.sha1, r.c?.serial, ...(r.c?.san || [])].join(' ').toLowerCase().includes(q)));
+}
+
+function render() {
+  build();
+  const types = [...new Set(rows.map(r => r.type))], tySel = $('#fType'), fiSel = $('#fFile'), tv = tySel.value, fv = fiSel.value;
+  tySel.innerHTML = '<option value="">All entry types</option>' + types.map(t => `<option${t === tv ? ' selected' : ''}>${esc(t)}</option>`).join('');
+  fiSel.innerHTML = '<option value="">All files</option>' + files.filter(f => f.res).map(f => `<option value="${f.id}"${String(f.id) === fv ? ' selected' : ''}>${esc(f.name)}</option>`).join('');
+  $('#sampleNote').classList.toggle('on', isSample);
+  renderFiles(); update();
+}
+function update() { filter(); renderKpis(); drawTL(); renderTrio(); renderTable(); }
+
+function renderKpis() {
+  const certs = view.filter(r => r.c), n = s => certs.filter(r => r.status === s).length;
+  const ex = n('expired'), so = n('soon'), wa = n('watch'), wk = view.filter(r => r.weak).length, pk = view.filter(r => r.type === 'Private key').length;
+  const fin = $('#finding'), sub = $('#findSub');
+  if (!files.length) { fin.textContent = 'Open a keystore to begin'; sub.textContent = ''; }
+  else if (!certs.length) { fin.textContent = rows.length ? 'No certificates match these filters' : 'No certificates could be read yet'; sub.textContent = ''; }
+  else if (ex + so) { fin.textContent = `${ex + so} of ${certs.length} certificate${certs.length > 1 ? 's need' : ' needs'} attention now`; const nx = certs.filter(r => r.days >= 0).sort((a, b) => a.days - b.days)[0]; sub.textContent = nx ? `Next to expire: ${nx.alias}, on ${fmtDate(nx.c.notAfter)}.` : ''; }
+  else { fin.textContent = `All ${certs.length} certificates are valid for at least 30 days`; const nx = certs.slice().sort((a, b) => a.days - b.days)[0]; sub.textContent = `Next to expire: ${nx.alias}, in ${fmtDays(nx.days)}.`; }
+  const k = (v, l, cls = '', ic = '') => `<div class="kpi ${cls}"><b>${v}</b><span>${ic ? `<i class="ic ${ic}"></i>` : ''}${l}</span></div>`;
+  $('#kpis').innerHTML = k(view.length, 'Entries') + k(certs.length, 'Certificates') + k(ex, 'Expired', ex ? 'alarm' : '', 'expired') + k(so, 'Expire within 30 days', '', 'soon') + k(wa, 'Expire in 31–90 days', '', 'watch') + k(wk, 'Weak key or signature', '', 'weak') + k(pk, 'Private keys');
+}
+
+const fig = $('#tl'), svg = $('#tlsvg'), tip = $('#tip'); let shown = [];
+function drawTL() {
+  const all = view.filter(r => r.c).sort((a, b) => a.c.notAfter - b.c.notAfter); shown = all.slice(0, 60);
+  $('#tlMore').textContent = all.length > shown.length ? `Showing the ${shown.length} soonest of ${all.length} certificates. Narrow the filters to see others.` : '';
+  fig.style.height = (shown.length ? shown.length * 28 + 40 : 140) + 'px';
+  const W = fig.clientWidth, H = fig.clientHeight;
+  if (!W) return;
+  if (!shown.length) { svg.innerHTML = `<text x="${W / 2}" y="74" text-anchor="middle" class="ax">${files.length ? 'No certificates match the filters' : 'Load a keystore to draw its timeline'}</text>`; return; }
+  const narrow = W < 520, L = narrow ? 104 : 180, R = narrow ? 62 : 84, T = 30, now = Date.now();
+  let t0 = Math.max(Math.min(now - 180 * D, ...shown.map(r => +r.c.notBefore)), now - 3 * 365 * D);
+  let t1 = Math.min(Math.max(now + 365 * D, ...shown.map(r => +r.c.notAfter)), now + 6 * 365 * D);
+  const x = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0) * (W - L - R), xn = x(now);
+  let s = '';
+  const y0 = new Date(t0).getUTCFullYear() + 1, span = new Date(t1).getUTCFullYear() - y0, step = narrow ? (span > 4 ? 2 : 1) : 1;
+  for (let y = y0; Date.UTC(y, 0, 1) <= t1; y += step) { const xx = x(Date.UTC(y, 0, 1)); s += `<line class="grid" x1="${xx}" x2="${xx}" y1="${T - 4}" y2="${H - 4}"/>`; if (Math.abs(xx - xn) > 26) s += `<text class="ax" x="${xx}" y="${T - 10}" text-anchor="middle">${y}</text>`; }
+  const fill = { expired: 'var(--red)', soon: 'var(--amber)', watch: 'var(--orange)', ok: 'var(--ok)', future: 'var(--ok)' };
+  const maxCh = narrow ? 12 : 22;
+  shown.forEach((r, i) => {
+    const y = T + i * 28, cy = y + 14, a = x(+r.c.notBefore), b = x(+r.c.notAfter), lab = r.alias.length > maxCh ? r.alias.slice(0, maxCh - 1) + '…' : r.alias;
+    s += `<g class="r" data-i="${i}"><rect class="rowbg" x="0" y="${y}" width="${W}" height="28"/>`;
+    s += `<rect x="${a}" y="${cy - 5}" width="${Math.max(3, b - a)}" height="10" rx="3" fill="${fill[r.status]}"/>`;
+    if (+r.c.notAfter > t1) s += `<path d="M${b} ${cy - 7}l7 7-7 7z" fill="${fill[r.status]}"/>`;
+    s += `<text x="${L - 10}" y="${cy + 4}" text-anchor="end">${esc(lab)}</text>`;
+    s += `<text x="${W - R + 10}" y="${cy + 4}" font-weight="600">${esc(fmtDays(r.days))}</text>`;
+    s += `<rect class="hit" x="0" y="${y}" width="${W}" height="28"/></g>`;
+  });
+  s += `<line x1="${xn}" x2="${xn}" y1="${T - 8}" y2="${H - 4}" stroke="var(--red)" stroke-width="2"/><text x="${xn}" y="${T - 10}" text-anchor="middle" style="fill:var(--red);font-weight:600">Today</text>`;
+  svg.innerHTML = s;
+}
+svg.addEventListener('pointermove', e => {
+  const g = e.target.closest('g.r'); if (!g) { tip.classList.remove('on'); return; }
+  const r = shown[+g.dataset.i], fr = fig.getBoundingClientRect(), c = r.c;
+  tip.innerHTML = `<b>${esc(r.alias)}</b>${esc(c.cn)}<br>${esc(fmtDate(c.notBefore))} to ${esc(fmtDate(c.notAfter))}<br>${esc(ST[r.status])}, ${esc(r.days < 0 ? 'expired ' + fmtDays(r.days) : fmtDays(r.days) + ' left')}`;
+  const tx = Math.min(e.clientX - fr.left + 14, fr.width - tip.offsetWidth - 4);
+  tip.style.left = Math.max(0, tx) + 'px'; tip.style.top = (e.clientY - fr.top + 16) + 'px'; tip.classList.add('on');
+});
+svg.addEventListener('pointerleave', () => tip.classList.remove('on'));
+svg.addEventListener('click', e => { const g = e.target.closest('g.r'); if (!g) return; const r = shown[+g.dataset.i]; open.add(r.id); renderTable(); document.getElementById('row-' + r.id)?.scrollIntoView({ block: 'center', behavior: 'smooth' }); });
+const tlObs = new ResizeObserver(() => drawTL()); tlObs.observe(fig);
+
+function renderTrio() {
+  const certs = view.filter(r => r.c), box = (title, getter, bad) => {
+    const m = new Map(); certs.forEach(r => { const k = getter(r); m.set(k, (m.get(k) || 0) + 1); });
+    const arr = [...m].sort((a, b) => b[1] - a[1]), top = arr.slice(0, 6), rest = arr.slice(6).reduce((s, x) => s + x[1], 0), mx = Math.max(1, ...top.map(x => x[1]));
+    if (rest) top.push([`${arr.length - 6} others`, rest]);
+    return `<div class="box"><h3>${title}</h3>${top.length ? top.map(([k, v]) => `<div class="bar${bad(k) ? ' bad' : ''}"><span class="t" title="${esc(k)}">${esc(k)}</span><span class="v">${v}</span><span class="m" style="width:${Math.max(2, v / mx * 100)}%"></span></div>`).join('') : '<p class="sub">Nothing to show</p>'}</div>`;
+  };
+  $('#trio').innerHTML = box('Key type', r => keyLabel(r.c), k => /^(RSA|DSA) (5|7|10)\d{2}$/.test(k)) + box('Signature algorithm', r => r.c.sigAlg, k => /MD5|SHA-1/.test(k)) + box('Issuer', r => r.issuer, () => false);
+}
+
+function renderFiles() {
+  const el = $('#files');
+  if (!files.length) { el.innerHTML = '<div class="empty">No files loaded. Choose keystore files above, or drop them anywhere on the loader.</div>'; return; }
+  el.innerHTML = files.map(f => {
+    const r = f.res, meta = r ? `${esc(r.format)}, ${r.entries.length} entr${r.entries.length === 1 ? 'y' : 'ies'}, ${(f.size / 1024).toFixed(1)} KB` + (r.protection ? `, protected with ${esc(r.protection)}` : '') + `. Integrity: ${esc(r.integrity)}.` : `${(f.size / 1024).toFixed(1)} KB`;
+    return `<div class="file"><div><div class="nm">${esc(f.name)}</div><div class="meta">${meta}</div>${f.err ? `<div class="err">${esc(f.err)}</div>` : ''}</div>
+      <button class="ghost" data-rm="${f.id}" type="button">Remove</button>
+      ${f.locked ? `<form data-unlock="${f.id}"><input type="password" id="pw-${f.id}" placeholder="Password for ${esc(f.name)}" autocomplete="off" aria-label="Password for ${esc(f.name)}"><button type="submit">Unlock</button></form>` : ''}
+      ${r && r.integrity === 'password does not match' ? `<form data-unlock="${f.id}"><input type="password" id="pw-${f.id}" placeholder="Try another password" autocomplete="off" aria-label="Password for ${esc(f.name)}"><button type="submit" class="ghost">Check integrity</button></form>` : ''}
+      ${r && r.warn.length ? `<div class="warn">${r.warn.map(esc).join('<br>')}</div>` : ''}</div>`;
+  }).join('');
+}
+$('#files').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (!b) return; files = files.filter(f => String(f.id) !== b.dataset.rm); if (!files.length) isSample = false; render(); });
+$('#files').addEventListener('submit', async e => {
+  e.preventDefault(); const id = e.target.dataset.unlock, f = files.find(x => String(x.id) === id);
+  f.pw = $('#pw-' + id).value; await parseFile(f); render();
+});
+
+function sorted() {
+  const k = sort.k, d = sort.dir, val = r => k === 'status' ? RANK[r.status] : k === 'days' ? (r.days ?? 1e9) : String(r[k]).toLowerCase();
+  return view.slice().sort((a, b) => { const x = val(a), y = val(b); return (x < y ? -1 : x > y ? 1 : 0) * d; });
+}
+function detail(r) {
+  const c = r.c;
+  if (!c) return `<p class="sub">This entry holds no certificate (${esc(r.type)}).</p>`;
+  const dd = (t, v) => v ? `<dt>${t}</dt><dd>${v}</dd>` : '';
+  return `<dl class="dl">${dd('Subject', esc(c.subjectDn))}${dd('Issuer', esc(c.issuerDn))}${dd('Valid', esc(fmtDate(c.notBefore) + ' to ' + fmtDate(c.notAfter)))}${dd('Serial', `<code>${esc(c.serial)}</code>`)}
+    ${dd('Alternative names', esc(c.san.join(', ')))}${dd('Key usage', esc(c.ku.join(', ')))}${dd('Extended usage', esc(c.eku.join(', ')))}${dd('CA certificate', c.isCA ? 'Yes' : 'No')}
+    ${dd('SHA-256', `<code>${esc(c.sha256.replace(/(..)(?!$)/g, '$1:'))}</code>`)}${dd('SHA-1', `<code>${esc(c.sha1.replace(/(..)(?!$)/g, '$1:'))}</code>`)}${dd('Created in store', r.e.created ? esc(r.e.created.toLocaleString()) : '')}</dl>
+    ${r.e.chain.length > 1 ? `<div class="chain"><b>Chain of ${r.e.chain.length}</b><ol>${r.e.chain.map(x => `<li>${esc(x.cn)}, ${esc(keyLabel(x))}, expires ${esc(fmtDate(x.notAfter))}${x.notAfter < Date.now() ? ' <b style="color:var(--red)">(expired)</b>' : ''}</li>`).join('')}</ol></div>` : ''}`;
+}
+function renderTable() {
+  const list = sorted();
+  $('#tblTitle').textContent = `Entries (${list.length}${list.length !== rows.length ? ' of ' + rows.length : ''})`;
+  document.querySelectorAll('#tbl th').forEach((th, i) => th.setAttribute('aria-sort', th.dataset.k === sort.k && (sort.k !== 'days' || i === 5) ? (sort.dir > 0 ? 'ascending' : 'descending') : 'none'));
+  $('#tbody').innerHTML = list.length ? list.map(r => `<tr class="e" id="row-${r.id}" data-id="${r.id}" tabindex="0" aria-expanded="${open.has(r.id)}">
+    <td data-l="Status"><span class="st"><i class="ic ${r.status === 'future' || r.status === 'none' ? 'ok' : r.status}"></i>${esc(ST[r.status])}${r.weak ? ' <i class="ic weak" title="Weak key or signature"></i>' : ''}</span></td>
+    <td data-l="Alias"><b>${esc(r.alias)}</b></td><td data-l="Subject">${esc(r.cn)}${r.c && r.c.san.length ? `<div class="sub">${esc(r.c.san.slice(0, 3).join(', '))}${r.c.san.length > 3 ? '…' : ''}</div>` : ''}</td>
+    <td data-l="Issuer">${esc(r.issuer)}</td><td data-l="Expires" class="d">${r.c ? esc(fmtDate(r.c.notAfter)) : ''}</td><td data-l="Days left" class="n">${r.c ? esc(r.days) : ''}</td>
+    <td data-l="Key" class="d">${esc(r.key)}</td><td data-l="Signature">${esc(r.sig)}</td><td data-l="Type" class="d">${esc(r.type)}</td><td data-l="File" class="d"><span class="sub">${esc(r.file)}</span></td></tr>
+    ${open.has(r.id) ? `<tr class="det"><td colspan="10">${detail(r)}</td></tr>` : ''}`).join('')
+    : `<tr><td colspan="10"><div class="empty">${files.length ? 'No entries match these filters.' : 'Nothing loaded yet.'}</div></td></tr>`;
+}
+$('#tbody').addEventListener('click', e => { const tr = e.target.closest('tr.e'); if (!tr || getSelection().toString()) return; const id = tr.dataset.id; open.has(id) ? open.delete(id) : open.add(id); renderTable(); document.getElementById('row-' + id)?.focus(); });
+$('#tbody').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('tr.e')) { e.preventDefault(); e.target.click(); } });
+document.querySelectorAll('#tbl th').forEach(th => th.addEventListener('click', () => { const k = th.dataset.k; sort = { k, dir: sort.k === k ? -sort.dir : 1 }; renderTable(); }));
+
+$('#copy').addEventListener('click', async () => {
+  const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const lines = [['File', 'Alias', 'Type', 'Status', 'Subject', 'Issuer', 'Not before', 'Not after', 'Days left', 'Key', 'Signature', 'Weak', 'SANs', 'SHA-256'].map(q).join(',')]
+    .concat(sorted().map(r => [r.file, r.alias, r.type, ST[r.status], r.c?.subjectDn, r.c?.issuerDn, r.c?.notBefore.toISOString(), r.c?.notAfter.toISOString(), r.days, r.key, r.sig, r.weak ? 'yes' : 'no', r.c?.san.join(' '), r.c?.sha256].map(q).join(',')));
+  try { await navigator.clipboard.writeText(lines.join('\n')); $('#copied').textContent = `Copied ${lines.length - 1} rows`; }
+  catch (e) { $('#copied').textContent = 'Copy was blocked by the browser'; }
+  setTimeout(() => { $('#copied').textContent = ''; }, 3000);
+});
+
+['#q', '#fStatus', '#fType', '#fFile'].forEach(s => $(s).addEventListener('input', update));
+const drop = $('#drop'), inp = $('#file');
+$('#pick').addEventListener('click', () => inp.click());
+inp.addEventListener('change', () => { if (inp.files.length) { const replace = isSample; isSample = false; addFiles([...inp.files], replace); inp.value = ''; } });
+['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
+['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
+drop.addEventListener('drop', e => { const fl = [...(e.dataTransfer?.files || [])]; if (fl.length) { const replace = isSample; isSample = false; addFiles(fl, replace); } });
+function loadSample() {
+  const b = Uint8Array.from(atob(SAMPLE), ch => ch.charCodeAt(0));
+  files = [{ id: ++seq, name: 'sample-northwind.jks', size: b.length, bytes: b, pw: 'changeit' }]; open.clear(); isSample = true;
+  parseFile(files[0]).then(render);
+}
+$('#loadSample').addEventListener('click', loadSample);
+loadSample();
+}
+</script>
+</body>
+</html>
